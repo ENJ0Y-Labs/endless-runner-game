@@ -1,36 +1,35 @@
 # Relic Rush 3D admin API
 
-This is a separate Node.js service. Start.ng only hosts static game files, so this API must be deployed to a backend host and connected to a PostgreSQL database.
+This is a separate Node.js service. Start.ng hosts the game as static files, so deploy this API to a backend host and connect it to PostgreSQL.
 
-## Important identity limitation
-
-Start.ng game sessions identify a player by Start.ng player ID and name. They do **not** expose the player's email. Therefore the owner is configured by the verified Start.ng player ID, not by putting an email address in browser code. Do not treat an email string sent by the browser as proof of identity.
-
-To obtain the owner ID, sign in to the live game and inspect the authenticated response from `GET https://api.start.ng/games/relic-rush-3d/player` using the Start.ng game session. Set that numeric ID as `OWNER_PLAYER_ID` in the backend environment. Never commit the session token.
-
-## Environment
+## Required environment
 
 - `DATABASE_URL`: PostgreSQL connection string.
-- `OWNER_PLAYER_ID`: your numeric Start.ng player ID. This account is always Super Admin and cannot be demoted.
-- `GAME_ORIGIN`: allowed browser origin(s), comma-separated, e.g. `https://relic-rush-3d.start.ng`.
+- `GAME_ORIGIN`: allowed frontend origin(s), comma-separated, e.g. `https://relic-rush-3d.start.ng`.
+- `ADMIN_PASSWORD_HASH`: scrypt password hash. Generate one with:
+  ```sh
+  node -e "const c=require('node:crypto');const s=c.randomBytes(16);console.log('scrypt$'+s.toString('hex')+'$'+c.scryptSync(process.argv[1],s,64).toString('hex'))" 'YOUR_LONG_UNIQUE_PASSWORD'
+  ```
+  Set the resulting string as an environment variable. Never put the plaintext password or hash in frontend code or Git.
+- `ADMIN_SESSION_SECRET`: at least 32 random characters, used to sign eight-hour HttpOnly admin sessions.
+- `STARTNG_OWNER_TOKEN`: the game owner's Start.ng sign-in token. Start.ng requires the owner's sign-in for score deletion. This must be owner-authorized, not an ordinary game session token. Keep it only in the backend secret manager.
 - `STARTNG_GAME_SLUG`: optional; defaults to `relic-rush-3d`.
 - `PORT`: optional; defaults to `3000`.
-- `PGSSLMODE=disable`: only for a local database that does not use TLS.
+- `PGSSLMODE=disable`: only for a local PostgreSQL database without TLS.
 
-Run `npm install`, apply `schema.sql` to PostgreSQL, then run `npm start`.
+Install with `npm install`, apply `schema.sql` to PostgreSQL, configure the environment, then run `npm start`.
 
-## API
+## Admin endpoints
 
-All identity is verified server-to-server against Start.ng using the game session. Never accept a player ID or email supplied by the browser as authentication.
+- `POST /api/admin/login`: JSON `{ "password": "..." }`; establishes an eight-hour signed HttpOnly session.
+- `POST /api/admin/logout`: clears the session.
+- `GET /api/admin/session`: checks the session.
+- `GET /api/admin/leaderboard`: reads the current Start.ng top 50.
+- `POST /api/admin/leaderboard/reset`: archives each visible batch and deletes its scores through Start.ng's owner-only API, re-reading the board until empty.
+- `GET /api/admin/leaderboard/archive`: lists archive metadata.
 
-- `POST /api/players/sync`: bodyless; records the authenticated player.
-- `GET /api/admin/players`: returns known players and best scores where present on Start.ng's public top-50 leaderboard.
-- `POST /api/admin/players/:id/admin`: JSON `{ "enabled": true|false }`; only the owner or an existing admin may call it.
+## Reset behavior and limits
 
-Send `Authorization: Bearer <start.ng game session>` with each request.
+The reset uses Start.ng's documented `DELETE /games/{game}/scores/{player_id}` endpoint, which requires the game owner's Start.ng sign-in. The server-side owner token is never sent to the browser. Start.ng's public leaderboard endpoint returns at most 50 entries; the reset repeatedly archives and removes batches until no entries remain. If Start.ng rejects a deletion or a request fails, the archive is retained and marked failed so the operation can be investigated.
 
-## Scope and limitations
-
-The player directory is populated as players sign in and call the sync endpoint. It cannot enumerate all Start.ng accounts or retroactively discover every player. Start.ng's documented leaderboard endpoint returns at most 50 entries, so high scores are only available for players present in that board. The service never invents missing scores.
-
-The API enforces role checks server-side. The browser must not decide who is an admin. An admin can promote or demote other known players; the configured owner remains Super Admin.
+The admin password protects this service, while the owner token independently authorizes deletion at Start.ng. Login attempts are rate-limited per API process. Cookies are Secure, HttpOnly, and SameSite=None, so serve the API over HTTPS. Mutating requests are restricted to configured browser origins.
