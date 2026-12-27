@@ -109,6 +109,15 @@ app.get("/api/admin/leaderboard/archive", requireAdmin, async (_req, res, next) 
     res.json({ archives: result.rows });
   } catch (error) { next(error); }
 });
+app.get("/api/admin/leaderboard/archive/:id", requireAdmin, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid archive ID." });
+    const result = await pool.query("SELECT id, created_at, entries, entry_count, deleted_count, status FROM leaderboard_archives WHERE id = $1", [id]);
+    if (!result.rowCount) return res.status(404).json({ error: "Archive not found." });
+    res.json(result.rows[0]);
+  } catch (error) { next(error); }
+});
 app.post("/api/admin/leaderboard/reset", requireSameOrigin, requireAdmin, async (_req, res, next) => {
   const client = await pool.connect();
   let locked = false;
@@ -130,7 +139,7 @@ app.post("/api/admin/leaderboard/reset", requireSameOrigin, requireAdmin, async 
 
     // Read, archive, then delete each top-50 batch. Re-reading exposes the next
     // page because Start.ng's public leaderboard endpoint is capped at 50 rows.
-    for (let page = 0; page < 100; page += 1) {
+    for (let page = 0; page < 1000; page += 1) {
       const batch = page === 0 ? firstBatch : await readLeaderboard();
       if (!batch.length) break;
       await client.query(
@@ -148,8 +157,8 @@ app.post("/api/admin/leaderboard/reset", requireSameOrigin, requireAdmin, async 
         if (!response.ok && response.status !== 404) throw new Error(`Start.ng refused to delete player ${playerId}'s score (${response.status}).`);
         deleted += 1;
         removedThisBatch += 1;
+        await client.query("UPDATE leaderboard_archives SET deleted_count = $1 WHERE id = $2", [deleted, archiveId]);
       }
-      await client.query("UPDATE leaderboard_archives SET deleted_count = $1 WHERE id = $2", [deleted, archiveId]);
       if (!removedThisBatch) break;
     }
     const remaining = await readLeaderboard();
