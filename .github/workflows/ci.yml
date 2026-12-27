@@ -1,21 +1,28 @@
-name: CI
+name: CI and Start.ng publish
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: startng-publish-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test-and-build:
-    name: Test and build
+    name: Test, build and publish
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -31,13 +38,113 @@ jobs:
 
       - name: Build production game
         run: npm run build
-        
-      - name: Validate game with Start.ng
+
+      # Pull requests are checked, but never published. Check the PR branch
+      # itself so Start.ng validates the same source that CI just built.
+      - name: Validate pull request with Start.ng
+        if: github.event_name == 'pull_request'
         env:
-          START_GAME_NAME: Relic Rush 3D
+          REPO_URL: https://github.com/ENJ0Y-Labs/endless-runner-game
+          SOURCE_BRANCH: ${{ github.head_ref }}
         run: |
-          curl --fail-with-body --silent --show-error \
+          response_file="$(mktemp)"
+          status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
             --request POST \
             --url https://api.start.ng/games/check \
             --header "Content-Type: application/json" \
-            --data "{\"repo_url\":\"https://github.com/ENJ0Y-Labs/endless-runner-game\",\"name\":\"${START_GAME_NAME}\"}"
+            --data "$(jq -n --arg repo_url "$REPO_URL" --arg name "relic-rush-3d" --arg branch "$SOURCE_BRANCH" '{repo_url:$repo_url,name:$name,branch:$branch}')")"
+          cat "$response_file" | jq .
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Start.ng validation failed (HTTP $status). See the errors above."
+            exit 1
+          fi
+          if [ "$(jq -r '.ok // true' "$response_file")" != "true" ]; then
+            echo "::error::Start.ng reported validation errors."
+            exit 1
+          fi
+
+      # Start.ng reads committed files from GitHub. Building dist only in the
+      # runner is not enough, so publish the generated dist back to main first.
+      - name: Commit production build to main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist
+          if git diff --cached --quiet; then
+            echo "Production build is already up to date."
+          else
+            git commit -m "build: update Start.ng production files [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Validate production repository with Start.ng
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          REPO_URL: https://github.com/ENJ0Y-Labs/endless-runner-game
+        run: |
+          response_file="$(mktemp)"
+          status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
+            --request POST \
+            --url https://api.start.ng/games/check \
+            --header "Content-Type: application/json" \
+            --data "$(jq -n --arg repo_url "$REPO_URL" --arg name "relic-rush-3d" --arg branch "main" '{repo_url:$repo_url,name:$name,branch:$branch}')")"
+          cat "$response_file" | jq .
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Start.ng validation failed (HTTP $status). The game was not published."
+            exit 1
+          fi
+          if [ "$(jq -r '.ok // true' "$response_file")" != "true" ]; then
+            echo "::error::Start.ng reported validation errors. The game was not published."
+            exit 1
+          fi
+          echo "Start.ng validation passed."
+
+      - name: Publish or update game on Start.ng
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          REPO_URL: https://github.com/ENJ0Y-Labs/endless-runner-game
+        run: |
+          response_file="$(mktemp)"
+          status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
+            --request POST \
+            --url https://api.start.ng/games/publish \
+            --header "Content-Type: application/json" \
+            --data "$(jq -n --arg repo_url "$REPO_URL" --arg name "relic-rush-3d" --arg branch "main" '{repo_url:$repo_url,name:$name,branch:$branch}')")"
+          cat "$response_file" | jq .
+
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Start.ng publish failed (HTTP $status)."
+            exit 1
+          fi
+
+          name="$(jq -r '.name // "relic-rush-3d"' "$response_file")"
+          game_url="$(jq -r '.url // empty' "$response_file")"
+          approve_url="$(jq -r '.approve_url // empty' "$response_file")"
+          publish_status="$(jq -r '.status // "published"' "$response_file")"
+
+          {
+            echo "## Start.ng publish"
+            echo ""
+            echo "- **Status:** $publish_status"
+            echo "- **Game:** https://${name}.start.ng"
+            echo "- **Source:** $REPO_URL (main)"
+            if [ -n "$game_url" ]; then
+              echo "- **Live URL:** $game_url"
+            fi
+            if [ -n "$approve_url" ]; then
+              echo ""
+              echo "### One-time approval required"
+              echo "Open this link, sign in to Start.ng, and approve the game:"
+              echo ""
+              echo "$approve_url"
+              echo ""
+              echo "The game is not live until this approval is completed."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -n "$approve_url" ]; then
+            echo "::notice title=Start.ng approval required::$approve_url"
+          else
+            echo "Start.ng accepted the publish request."
+          fi
