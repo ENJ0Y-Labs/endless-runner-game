@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite'
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // Start.ng serves dist/ as a plain static site with no SPA fallback, so /backyard
@@ -20,7 +20,10 @@ function backyardRoute() {
       const dir = join(outDir, 'backyard')
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'index.html'), withBase)
-      cpSync(join(outDir, 'admin'), join(dir, 'admin'), { recursive: true })
+      // Keep private admin HTML out of the public Start.ng game bundle.
+      // Start.ng handles player sign-in and rejects password-entry pages.
+      rmSync(join(outDir, 'admin'), { recursive: true, force: true })
+      rmSync(join(dir, 'admin'), { recursive: true, force: true })
       cpSync(join(outDir, 'admin-config.js'), join(dir, 'admin-config.js'))
     },
   }
