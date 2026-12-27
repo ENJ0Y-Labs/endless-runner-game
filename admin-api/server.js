@@ -86,6 +86,63 @@ async function requireAdmin(req, res, next) {
 }
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
+app.post("/api/weekly-scores", identifySession, async (req, res, next) => {
+  try {
+    // Never trust the score or player identity supplied by the browser. Re-read
+    // the player's saved score from Start.ng after verifying their session.
+    const response = await fetch(`${API}/games/${GAME}/leaderboard?limit=100`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) {
+      return res.status(502).json({ error: "Could not verify the saved Start.ng score." });
+    }
+    const board = await response.json();
+    const entries = Array.isArray(board) ? board : board.entries;
+    const saved = Array.isArray(entries)
+      ? entries.find((entry) => String(entry.player_id) === String(req.player.id))
+      : null;
+    if (!saved) {
+      return res.status(409).json({ error: "Your saved score is not in the Start.ng leaderboard yet. Submit a score there first." });
+    }
+
+    const score = Number(saved.stats?.score ?? saved.score);
+    const distance = Number(saved.stats?.distance ?? saved.distance ?? 0);
+    const relics = Number(saved.stats?.relics ?? saved.relics ?? 0);
+    if (![score, distance, relics].every(Number.isSafeInteger) ||
+        score < 0 || distance < 0 || relics < 0) {
+      return res.status(502).json({ error: "Start.ng returned invalid score statistics." });
+    }
+
+    const result = await pool.query(
+      `INSERT INTO weekly_scores
+         (week_start, player_id, player_name, score, distance, relics)
+       VALUES (
+         (date_trunc('week', timezone('UTC', now())))::date,
+         $1, $2, $3, $4, $5
+       )
+       ON CONFLICT (week_start, player_id)
+       DO UPDATE SET
+         player_name = EXCLUDED.player_name,
+         score = GREATEST(weekly_scores.score, EXCLUDED.score),
+         distance = CASE
+           WHEN EXCLUDED.score > weekly_scores.score THEN EXCLUDED.distance
+           WHEN EXCLUDED.score = weekly_scores.score THEN GREATEST(weekly_scores.distance, EXCLUDED.distance)
+           ELSE weekly_scores.distance
+         END,
+         relics = CASE
+           WHEN EXCLUDED.score > weekly_scores.score THEN EXCLUDED.relics
+           WHEN EXCLUDED.score = weekly_scores.score THEN GREATEST(weekly_scores.relics, EXCLUDED.relics)
+           ELSE weekly_scores.relics
+         END,
+         updated_at = NOW()
+       RETURNING week_start, player_id, player_name, score, distance, relics`,
+      [String(req.player.id), req.player.name, score, distance, relics],
+    );
+    await recordPlayer(req.player);
+    res.status(200).json({ ok: true, entry: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
 app.post("/api/players/sync", identifySession, async (req, res, next) => {
   try {
     await recordPlayer(req.player);
