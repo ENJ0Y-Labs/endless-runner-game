@@ -113,6 +113,28 @@ app.post("/api/weekly-scores", identifySession, async (req, res, next) => {
       return res.status(502).json({ error: "Start.ng returned invalid score statistics." });
     }
 
+    // On the first verified run of a new UTC week, archive all completed
+    // weeks before accepting the current week's score.
+    await pool.query(
+      `WITH ranked AS (
+         SELECT week_start, player_id, player_name, score, distance, relics,
+                row_number() OVER (
+                  PARTITION BY week_start
+                  ORDER BY score DESC, distance DESC, relics DESC, updated_at ASC
+                ) AS final_rank
+         FROM weekly_scores
+         WHERE week_start < (date_trunc('week', timezone('UTC', now())))::date
+       )
+       INSERT INTO weekly_archives
+         (week_start, week_end, player_id, player_name, score, distance, relics, final_rank)
+       SELECT week_start, week_start + 6, player_id, player_name, score, distance, relics, final_rank
+       FROM ranked
+       ON CONFLICT (week_start, player_id) DO NOTHING`,
+    );
+    await pool.query(
+      "DELETE FROM weekly_scores WHERE week_start < (date_trunc('week', timezone('UTC', now())))::date",
+    );
+
     const result = await pool.query(
       `INSERT INTO weekly_scores
          (week_start, player_id, player_name, score, distance, relics)
