@@ -34,12 +34,7 @@ function renderEntries(entries) {
   }
   for (const entry of entries) {
     const row = document.createElement("tr");
-    for (const value of [
-      entry.rank ?? "—",
-      entry.name ?? "Unknown player",
-      entry.player_id ?? "—",
-      Number(entry.score ?? entry.stats?.score ?? 0).toLocaleString(),
-    ]) {
+    for (const value of [entry.rank ?? "—", entry.name ?? "Unknown player", entry.player_id ?? "—", Number(entry.score ?? entry.stats?.score ?? 0).toLocaleString()]) {
       const cell = document.createElement("td");
       cell.textContent = String(value);
       row.append(cell);
@@ -52,10 +47,7 @@ async function loadArchives() {
   document.querySelector("#archive-count").textContent = String(result.archives.length);
   const container = document.querySelector("#archives");
   container.replaceChildren();
-  if (!result.archives.length) {
-    container.textContent = "No resets have been recorded.";
-    return;
-  }
+  if (!result.archives.length) { container.textContent = "No resets have been recorded."; return; }
   for (const archive of result.archives) {
     const item = document.createElement("div");
     item.className = "archive-row";
@@ -86,15 +78,12 @@ document.querySelector("#login-form").addEventListener("submit", async (event) =
   const button = event.currentTarget.querySelector("button");
   button.disabled = true;
   try {
-    await api("/api/admin/login", {
-      method: "POST",
-      body: JSON.stringify({ password: document.querySelector("#password").value }),
-    });
+    await api("/api/admin/login", { method: "POST", body: JSON.stringify({ password: document.querySelector("#password").value }) });
     document.querySelector("#password").value = "";
     await showDashboard();
   } catch (error) {
     setStatus(error.message, true);
-    if (!dashboard.hidden) dashboard.hidden = true;
+    dashboard.hidden = true;
     loginPanel.hidden = false;
   } finally { button.disabled = false; }
 });
@@ -105,13 +94,10 @@ document.querySelector("#logout").addEventListener("click", async () => {
   loginPanel.hidden = false;
   setStatus("Signed out.");
 });
-resetInput.addEventListener("input", () => {
-  resetButton.disabled = resetInput.value !== "RESET LEADERBOARD";
-});
+resetInput.addEventListener("input", () => { resetButton.disabled = resetInput.value !== "RESET LEADERBOARD"; });
 resetButton.addEventListener("click", async () => {
   if (resetInput.value !== "RESET LEADERBOARD") return;
-  const approved = window.confirm("This will archive the current leaderboard and delete scores for all players on Start.ng. Continue?");
-  if (!approved) return;
+  if (!window.confirm("This will archive the leaderboard and delete scores for all players on Start.ng. Continue?")) return;
   resetButton.disabled = true;
   setStatus("Archiving scores and resetting the live leaderboard. Do not close this page…");
   try {
@@ -122,18 +108,10 @@ resetButton.addEventListener("click", async () => {
   } catch (error) {
     setStatus(error.message, true);
     await loadDashboard().catch(() => {});
-  } finally {
-    resetButton.disabled = resetInput.value !== "RESET LEADERBOARD";
-  }
+  } finally { resetButton.disabled = resetInput.value !== "RESET LEADERBOARD"; }
 });
 (async function boot() {
-  if (!API_BASE) {
-    setStatus("Admin service is not configured. Deploy admin-api and set its HTTPS URL in public/admin-config.js.", true);
-    return;
-  }
+  if (!API_BASE) { setStatus("Admin service is not configured. Deploy admin-api and set its HTTPS URL in public/admin-config.js.", true); return; }
   try { await showDashboard(); }
-  catch {
-    loginPanel.hidden = false;
-    dashboard.hidden = true;
-  }
+  catch { loginPanel.hidden = false; dashboard.hidden = true; }
 })();
