@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import "./style.css";
 import { GAME_CONFIG as CFG } from "./game/config.js";
+import { fetchWeeklyLeaderboard, currentUtcWeekStart } from "./weekly-leaderboard.js";
 
 const app = document.querySelector("#app");
 
@@ -135,6 +136,7 @@ app.innerHTML = `
         <div><p class="eyebrow">Community best runs</p><h2 id="leaderboard-title">Leaderboard</h2></div>
         <button class="secondary-button leaderboard-refresh" id="leaderboard-refresh" type="button">Refresh</button>
       </div>
+      <div class="leaderboard-tabs" role="group" aria-label="Leaderboard period"><button class="secondary-button leaderboard-tab" id="leaderboard-all-time" type="button" aria-pressed="true">All-Time</button><button class="secondary-button leaderboard-tab" id="leaderboard-weekly" type="button" aria-pressed="false">This Week</button></div>
       <p id="leaderboard-message" class="leaderboard-message" role="status" aria-live="polite">Loading Start.ng leaderboard…</p>
       <p id="score-save-message" class="score-save-message" role="status" aria-live="polite">Finish a run to submit your score.</p>
       <div class="leaderboard-table-wrap">
@@ -143,7 +145,7 @@ app.innerHTML = `
           <tbody id="leaderboard-entries"><tr><td colspan="5">Loading scores…</td></tr></tbody>
         </table>
       </div>
-      <p class="leaderboard-note">Ranked by score, then distance and relics. Start.ng stores each signed-in player’s best run.</p>
+      <p class="leaderboard-note" id="leaderboard-note">All-Time scores are provided by Start.ng and are never reset by the weekly competition.</p>
     </section>
   </main>`;
 
@@ -1600,7 +1602,69 @@ window.addEventListener("focus", () => void refreshStartNgPlayer());
 const leaderboardMessage = app.querySelector("#leaderboard-message");
 const scoreSaveMessage = app.querySelector("#score-save-message");
 const leaderboardEntries = app.querySelector("#leaderboard-entries");
+let activeLeaderboard = "all-time";
+const allTimeTab = app.querySelector("#leaderboard-all-time");
+const weeklyTab = app.querySelector("#leaderboard-weekly");
+function setLeaderboardTab(tab) {
+  activeLeaderboard = tab;
+  allTimeTab.setAttribute("aria-pressed", String(tab === "all-time"));
+  weeklyTab.setAttribute("aria-pressed", String(tab === "weekly"));
+  leaderboardMessage.textContent = tab === "weekly"
+    ? "Loading this week's Supabase leaderboard…"
+    : "Loading Start.ng leaderboard…";
+  void refreshLeaderboard();
+}
+allTimeTab.addEventListener("click", () => setLeaderboardTab("all-time"));
+weeklyTab.addEventListener("click", () => setLeaderboardTab("weekly"));
+function renderWeeklyEntries(entries) {
+  leaderboardEntries.replaceChildren();
+  if (!entries.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 5;
+    cell.textContent = "No weekly scores have been recorded yet.";
+    row.append(cell);
+    leaderboardEntries.append(row);
+    return;
+  }
+  for (const entry of entries) {
+    const row = document.createElement("tr");
+    if (isStartNgSignedIn && currentStartNgPlayer?.id != null &&
+        String(entry.player_id) === String(currentStartNgPlayer.id)) {
+      row.classList.add("current-player-row");
+    }
+    for (const [index, value] of [
+      `#${entry.rank}`, entry.name || "Player", entry.score ?? 0,
+      entry.distance ?? 0, entry.relics ?? 0,
+    ].entries()) {
+      const cell = document.createElement("td");
+      cell.textContent = String(value);
+      if (index === 1) cell.className = "leaderboard-player-name";
+      row.append(cell);
+    }
+    leaderboardEntries.append(row);
+  }
+}
 function refreshLeaderboard() {
+  if (activeLeaderboard === "weekly") {
+    leaderboardMessage.textContent = "Loading this week's Supabase leaderboard…";
+    return fetchWeeklyLeaderboard(10).then((entries) => {
+      renderWeeklyEntries(entries);
+      const monday = currentUtcWeekStart();
+      leaderboardMessage.textContent = `Week starting ${monday} (UTC). Rankings reset automatically with the new UTC week.`;
+    }).catch((error) => {
+      leaderboardEntries.replaceChildren();
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 5;
+      cell.textContent = "Weekly leaderboard is temporarily unavailable.";
+      row.append(cell);
+      leaderboardEntries.append(row);
+      leaderboardMessage.textContent = "Could not load weekly scores. Please try again.";
+      console.warn("Supabase weekly leaderboard request failed:", error);
+    });
+  }
+
   leaderboardMessage.textContent = "Loading Start.ng leaderboard…";
   return askStartNg(
     { type: "startng:leaderboard", limit: 10 },
