@@ -15,33 +15,46 @@
     </header>
     <section class="intro">
       <p class="eyebrow">CONTROL ROOM</p>
-      <h1>Player management</h1>
-      <p>Review players recorded by Relic Rush 3D, check available high scores, and manage administrator access.</p>
+      <h1>Leaderboard control</h1>
+      <p>Private administration for Relic Rush 3D. Sign in with the admin password to inspect, archive, and reset the live Start.ng leaderboard.</p>
     </section>
-    <section id="signed-out" class="panel">
-      <h2>Sign in with Start.ng</h2>
-      <p>Your Start.ng game session is used to verify your identity. Only the configured owner and administrators can open this dashboard.</p>
-      <button id="sign-in" class="primary">Continue with Start.ng</button>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="login-panel" class="panel">
+      <h2>Administrator sign in</h2>
+      <form id="login-form">
+        <label class="field" for="password">Admin password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
     </section>
     <section id="dashboard" hidden>
       <div class="stats">
-        <article class="panel"><span>Known players</span><strong id="player-count">0</strong></article>
-        <article class="panel"><span>Administrators</span><strong id="admin-count">0</strong></article>
-        <article class="panel"><span>Signed in as</span><strong id="current-player">—</strong></article>
+        <article class="panel"><span>Current visible entries</span><strong id="entry-count">0</strong></article>
+        <article class="panel"><span>Archive snapshots</span><strong id="archive-count">0</strong></article>
       </div>
       <div class="toolbar">
-        <label class="search-label" for="search">Search players</label>
-        <input id="search" type="search" placeholder="Name or Start.ng player ID">
-        <button id="refresh" class="secondary">Refresh</button>
+        <h2>Live leaderboard</h2>
+        <button id="refresh" class="secondary" type="button">Refresh</button>
+        <button id="logout" class="secondary" type="button">Sign out</button>
       </div>
-      <p id="status" role="status" aria-live="polite"></p>
       <div class="table-wrap panel">
         <table>
-          <thead><tr><th>Player</th><th>Start.ng ID</th><th>High score</th><th>First seen</th><th>Last seen</th><th>Administrator</th></tr></thead>
-          <tbody id="players"><tr><td colspan="6">Loading…</td></tr></tbody>
+          <thead><tr><th>Rank</th><th>Player</th><th>Player ID</th><th>Score</th></tr></thead>
+          <tbody id="entries"><tr><td colspan="4">Loading…</td></tr></tbody>
         </table>
       </div>
-      <p class="footnote" id="directory-note"></p>
+      <section class="panel danger-zone">
+        <p class="eyebrow">DESTRUCTIVE ACTION</p>
+        <h2>Reset global leaderboard</h2>
+        <p>Archives every score batch before deleting it from Start.ng. This affects every player, not just this browser. It cannot be undone from this dashboard.</p>
+        <label class="field" for="confirm-reset">Type RESET LEADERBOARD to confirm</label>
+        <input id="confirm-reset" type="text" autocomplete="off" spellcheck="false">
+        <button id="reset" class="danger" type="button" disabled>Archive and reset leaderboard</button>
+      </section>
+      <section class="panel archive-panel">
+        <h2>Reset archive history</h2>
+        <div id="archives">Loading…</div>
+      </section>
     </section>
   </main>
   <script src="../admin-config.js"></script>
