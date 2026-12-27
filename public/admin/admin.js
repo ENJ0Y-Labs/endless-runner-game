@@ -55,7 +55,25 @@ async function loadArchives() {
     details.textContent = `#${archive.id} · ${new Date(archive.created_at).toLocaleString()} · ${archive.deleted_count}/${archive.entry_count} scores removed`;
     const state = document.createElement("strong");
     state.textContent = archive.status;
-    item.append(details, state);
+    const download = document.createElement("button");
+    download.type = "button";
+    download.className = "secondary";
+    download.textContent = "Export JSON";
+    download.addEventListener("click", async () => {
+      download.disabled = true;
+      try {
+        const snapshot = await api(`/api/admin/leaderboard/archive/${encodeURIComponent(archive.id)}`);
+        const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `relic-rush-leaderboard-archive-${archive.id}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+      } catch (error) { setStatus(error.message, true); }
+      finally { download.disabled = false; }
+    });
+    item.append(details, state, download);
     container.append(item);
   }
 }
