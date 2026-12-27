@@ -33,6 +33,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Generate admin password hash
+        working-directory: admin-api
+        env:
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          if [ -z "$ADMIN_PASSWORD" ]; then
+            echo "ADMIN_PASSWORD secret is not configured; skipping admin hash generation."
+            exit 0
+          fi
+          npm install --no-save --package-lock=false bcryptjs
+          ADMIN_PASSWORD_HASH="$(node -e "const bcrypt=require('bcryptjs'); process.stdout.write(bcrypt.hashSync(process.env.ADMIN_PASSWORD, 12))")"
+          echo "::add-mask::$ADMIN_PASSWORD_HASH"
+          echo "ADMIN_PASSWORD_HASH=$ADMIN_PASSWORD_HASH" >> "$GITHUB_ENV"
+
       - name: Run gameplay configuration tests
         run: npm test
 
