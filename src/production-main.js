@@ -1775,6 +1775,26 @@ async function saveCompletedRun(result) {
     }
     return;
   }
+  const apiBase = window.RELIC_RUSH_ADMIN_API;
+  const startNgSession = sessionStorage.getItem("relic_rush_startng_session");
+  if (apiBase && startNgSession) {
+    try {
+      const weeklyResponse = await fetch(`${apiBase.endsWith("/") ? apiBase.slice(0, -1) : apiBase}/api/weekly-scores`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${startNgSession}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+      if (!weeklyResponse.ok) {
+        const detail = await weeklyResponse.json().catch(() => ({}));
+        console.info("Weekly score was not recorded:", detail.error || weeklyResponse.status);
+      }
+    } catch (error) {
+      console.info("Weekly leaderboard sync is unavailable:", error);
+    }
+  }
   const outcome = saved.result;
   scoreSaveMessage.textContent = outcome?.improved
     ? `New personal best! ${Number.isInteger(outcome.rank) ? `Leaderboard rank #${outcome.rank}.` : "Your score was saved."}`
