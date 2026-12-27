@@ -370,6 +370,21 @@ h2 {
   margin: 0;
   padding: 0.55rem 0.9rem;
 }
+.leaderboard-tabs {
+  display: flex;
+  gap: 0.55rem;
+  margin: 0.25rem 0 0.75rem;
+}
+.leaderboard-tab {
+  min-width: auto;
+  margin: 0;
+  padding: 0.55rem 1rem;
+}
+.leaderboard-tab[aria-pressed="true"] {
+  border-color: #ff9133;
+  background: rgb(255 122 0 / 15%);
+  color: #ffb36b;
+}
 .leaderboard-message,
 .score-save-message,
 .leaderboard-note {

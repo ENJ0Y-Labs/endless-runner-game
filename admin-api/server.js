@@ -83,27 +83,86 @@ async function readLeaderboard() {
 }
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
-app.post("/api/admin/login", requireSameOrigin, (req, res) => {
-  const ip = req.ip || req.socket.remoteAddress || "unknown";
-  const now = Date.now();
-  const record = loginAttempts.get(ip) || { count: 0, resetAt: now + 15 * 60 * 1000 };
-  if (now > record.resetAt) { record.count = 0; record.resetAt = now + 15 * 60 * 1000; }
-  if (record.count >= 8) return res.status(429).json({ error: "Too many login attempts. Try again in 15 minutes." });
-  record.count += 1;
-  loginAttempts.set(ip, record);
-  const password = typeof req.body?.password === "string" ? req.body.password : "";
-  if (!password || password.length > 1024 || !verifyPassword(password)) return res.status(401).json({ error: "Incorrect admin password." });
-  loginAttempts.delete(ip);
-  setSessionCookie(res, makeSession());
-  res.json({ ok: true, expires_in: SESSION_TTL_SECONDS });
+app.post("/api/weekly-scores", identifySession, async (req, res, next) => {
+  try {
+    // Never trust the score or player identity supplied by the browser. Re-read
+    // the player's saved score from Start.ng after verifying their session.
+    const response = await fetch(`${API}/games/${GAME}/leaderboard?limit=100`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) {
+      return res.status(502).json({ error: "Could not verify the saved Start.ng score." });
+    }
+    const board = await response.json();
+    const entries = Array.isArray(board) ? board : board.entries;
+    const saved = Array.isArray(entries)
+      ? entries.find((entry) => String(entry.player_id) === String(req.player.id))
+      : null;
+    if (!saved) {
+      return res.status(409).json({ error: "Your saved score is not in the Start.ng leaderboard yet. Submit a score there first." });
+    }
+
+    const score = Number(saved.stats?.score ?? saved.score);
+    const distance = Number(saved.stats?.distance ?? saved.distance ?? 0);
+    const relics = Number(saved.stats?.relics ?? saved.relics ?? 0);
+    if (![score, distance, relics].every(Number.isSafeInteger) ||
+        score < 0 || distance < 0 || relics < 0) {
+      return res.status(502).json({ error: "Start.ng returned invalid score statistics." });
+    }
+
+    // On the first verified run of a new UTC week, archive all completed
+    // weeks before accepting the current week's score.
+    await pool.query(
+      `WITH ranked AS (
+         SELECT week_start, player_id, player_name, score, distance, relics,
+                row_number() OVER (
+                  PARTITION BY week_start
+                  ORDER BY score DESC, distance DESC, relics DESC, updated_at ASC
+                ) AS final_rank
+         FROM weekly_scores
+         WHERE week_start < (date_trunc('week', timezone('UTC', now())))::date
+       )
+       INSERT INTO weekly_archives
+         (week_start, week_end, player_id, player_name, score, distance, relics, final_rank)
+       SELECT week_start, week_start + 6, player_id, player_name, score, distance, relics, final_rank
+       FROM ranked
+       ON CONFLICT (week_start, player_id) DO NOTHING`,
+    );
+    await pool.query(
+      "DELETE FROM weekly_scores WHERE week_start < (date_trunc('week', timezone('UTC', now())))::date",
+    );
+
+    const result = await pool.query(
+      `INSERT INTO weekly_scores
+         (week_start, player_id, player_name, score, distance, relics)
+       VALUES (
+         (date_trunc('week', timezone('UTC', now())))::date,
+         $1, $2, $3, $4, $5
+       )
+       ON CONFLICT (week_start, player_id)
+       DO UPDATE SET
+         player_name = EXCLUDED.player_name,
+         score = GREATEST(weekly_scores.score, EXCLUDED.score),
+         distance = CASE
+           WHEN EXCLUDED.score > weekly_scores.score THEN EXCLUDED.distance
+           WHEN EXCLUDED.score = weekly_scores.score THEN GREATEST(weekly_scores.distance, EXCLUDED.distance)
+           ELSE weekly_scores.distance
+         END,
+         relics = CASE
+           WHEN EXCLUDED.score > weekly_scores.score THEN EXCLUDED.relics
+           WHEN EXCLUDED.score = weekly_scores.score THEN GREATEST(weekly_scores.relics, EXCLUDED.relics)
+           ELSE weekly_scores.relics
+         END,
+         updated_at = NOW()
+       RETURNING week_start, player_id, player_name, score, distance, relics`,
+      [String(req.player.id), req.player.name, score, distance, relics],
+    );
+    await recordPlayer(req.player);
+    res.status(200).json({ ok: true, entry: result.rows[0] });
+  } catch (error) { next(error); }
 });
-app.post("/api/admin/logout", requireSameOrigin, (_req, res) => { clearSessionCookie(res); res.json({ ok: true }); });
-app.get("/api/admin/session", requireAdmin, (_req, res) => res.json({ authenticated: true }));
-app.get("/api/admin/leaderboard", requireAdmin, async (_req, res, next) => {
-  try { const entries = await readLeaderboard(); res.json({ entries, total: entries.length, limit: 50 }); }
-  catch (error) { next(error); }
-});
-app.get("/api/admin/leaderboard/archive", requireAdmin, async (_req, res, next) => {
+
+app.post("/api/players/sync", identifySession, async (req, res, next) => {
   try {
     const result = await pool.query("SELECT id, created_at, entry_count, deleted_count, status FROM leaderboard_archives ORDER BY created_at DESC LIMIT 100");
     res.json({ archives: result.rows });

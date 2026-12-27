@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./beta-main-gNLIC6b-.js","./BufferGeometryUtils-C6d7fqlS.js","./beta-main-Ce0VPEri.css","./production-main-CL3r04IA.js","./production-main-HZpzjf00.css"])))=>i.map(i=>d[i]);
+import{t as e}from"./index-CU875TM2.js";window.location.pathname.replace(/\/+$/,``)===`/backyard`?e(()=>import(`./beta-main-gNLIC6b-.js`),__vite__mapDeps([0,1,2]),import.meta.url):e(()=>import(`./production-main-CL3r04IA.js`),__vite__mapDeps([3,1,4]),import.meta.url);
